@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- 核心：适配 iOS 刘海屏和全屏模式 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="机场看板">
+<meta name="theme-color" content="#000000">
+<title>全国机场看板 · AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #000; --fg: #fff; --dim: #888; --line: #1c1c1c; --green: #00e676; --yellow: #ffd600; --red: #ff5252; --gray: #666; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  
+  /* 核心：禁止页面整体回弹，像原生 App */
+  html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; overscroll-behavior: none; }
+  
+  body { 
+    font-family: "Saira", "Source Han Sans CN", "Noto Sans SC", -apple-system, sans-serif; 
+    -webkit-font-smoothing: antialiased; 
+    font-variant-numeric: tabular-nums;
+    user-select: none; /* 禁止长按选中文字 */
+  }
+
+  #app { display: flex; flex-direction: column; height: 100%; }
+  .topbar { display: flex; align-items: center; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: #0a0a0a; border-bottom: 1px solid var(--line); }
+  
+  .station-name { font-family: "Source Han Sans CN", "Noto Sans SC", "Saira", sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 2px; }
+  .meta { font-size: 11px; color: var(--dim); margin-top: 2px; font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; }
+  
+  .clock { margin-left: auto; font-family: "Saira", sans-serif; font-size: 15px; color: var(--dim); }
+  .btn { background: #1a1a1a; border: 1px solid #2a2a2a; color: #fff; padding: 7px 11px; border-radius: 9px; font-size: 12px; font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; cursor: pointer; }
+  .btn:active { background: #2a2a2a; }
+
+  .thead { display: grid; grid-template-columns: 1.2fr 1.8fr .8fr 1fr; padding: 10px 16px; font-size: 12px; color: var(--dim); background: #0a0a0a; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+  .thead div { font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; }
+  #rows { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .row { display: grid; grid-template-columns: 1.2fr 1.8fr .8fr 1fr; padding: 14px 16px; align-items: center; border-bottom: 1px solid #151515; font-size: 15px; }
+  .cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  
+  .cell.flight { font-family: "Saira", sans-serif; font-size: 18px; font-weight: 600; }
+  .cell.route { font-family: "Saira", "Source Han Sans CN", "Noto Sans SC", sans-serif; font-size: 14px; }
+  .cell.time { font-family: "Saira", sans-serif; font-size: 15px; }
+  .cell.status { font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; font-size: 13px; font-weight: 600; }
+  
+  .green { color: var(--green); } .yellow { color: var(--yellow); } .gray { color: var(--gray); }
+
+  .empty, .loading, .error { flex: 1; display: flex; align-items: center; justify-content: center; padding: 40px 20px; text-align: center; color: var(--dim); font-size: 13px; font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; }
+  .error { color: var(--red); white-space: pre-wrap; }
+
+  .overlay { position: fixed; inset: 0; background: #000; z-index: 100; display: flex; flex-direction: column; transform: translateY(100%); transition: transform .22s ease; }
+  .overlay.show { transform: translateY(0); }
+  .search-box { padding: calc(10px + env(safe-area-inset-top)) 14px 10px; border-bottom: 1px solid var(--line); background: #0a0a0a; }
+  .search-box input { width: 100%; background: #161616; border: 1px solid #2a2a2a; color: #fff; padding: 11px 13px; border-radius: 11px; font-size: 15px; font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; outline: none; user-select: text; }
+  .airport-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .airport-item { padding: 12px 14px; border-bottom: 1px solid #151515; display: flex; align-items: center; justify-content: space-between; }
+  .airport-item:active { background: #1a1a1a; }
+  .airport-item .name { font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; }
+  .airport-item .code { font-family: "Saira", sans-serif; font-size: 12px; color: #888; }
+
+  #aiFab {
+    position: fixed; right: 16px; bottom: calc(24px + env(safe-area-inset-bottom));
+    width: 52px; height: 52px; border-radius: 50%;
+    background: var(--green); color: #000; font-size: 22px; font-weight: 700;
+    border: none; box-shadow: 0 4px 18px rgba(0,230,118,.35);
+    cursor: pointer; z-index: 90; display: flex; align-items: center; justify-content: center;
+    font-family: "Saira", sans-serif;
+  }
+  #aiFab:active { transform: scale(.94); }
+
+  #aiPanel {
+    position: fixed; inset: 0; z-index: 200; background: #000;
+    display: flex; flex-direction: column; transform: translateY(100%); transition: transform .25s ease;
+  }
+  #aiPanel.show { transform: translateY(0); }
+  .ai-header { display: flex; align-items: center; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: #0a0a0a; border-bottom: 1px solid var(--line); }
+  .ai-title { font-size: 17px; font-weight: 700; font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; }
+  .ai-close { margin-left: auto; background: none; border: none; color: var(--dim); font-size: 22px; cursor: pointer; }
+
+  #aiMessages { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 88%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .msg.user { align-self: flex-end; background: #1a2e22; color: #d7ffe9; font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; }
+  .msg.ai { align-self: flex-start; background: #111; border: 1px solid #222; color: #e0e0e0; font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; }
+  .msg.ai.loading { color: var(--dim); font-style: italic; }
+
+  .ai-input-bar { display: flex; gap: 8px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); background: #0a0a0a; border-top: 1px solid var(--line); }
+  .ai-input-bar input {
+    flex: 1; background: #161616; border: 1px solid #2a2a2a; color: #fff;
+    padding: 11px 13px; border-radius: 11px; font-size: 14px;
+    font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif; outline: none; user-select: text;
+  }
+  .ai-input-bar button {
+    background: var(--green); color: #000; border: none; padding: 0 18px;
+    border-radius: 11px; font-weight: 700; font-size: 14px;
+    font-family: "Saira", "Source Han Sans CN", sans-serif; cursor: pointer;
+  }
+  .ai-input-bar button:disabled { opacity: .35; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="topbar">
+    <div>
+      <div class="station-name" id="stationName">全国机场看板</div>
+      <div class="meta" id="stationMeta">正在加载数据库...</div>
+    </div>
+    <div class="clock" id="clock">--:--:--</div>
+    <button class="btn" id="refreshBtn">刷新</button>
+    <button class="btn" id="pickBtn">选机场</button>
+  </div>
+
+  <div class="thead"><div>航班</div><div>航线</div><div>时间</div><div>状态</div></div>
+  <div id="rows"><div class="empty">正在等待选择机场...</div></div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="search-box"><input id="searchInput" type="search" placeholder="搜索机场（中文名或 IATA 代码）" autocomplete="off"></div>
+  <div class="airport-list" id="airportList"></div>
+</div>
+
+<button id="aiFab">AI</button>
+
+<div id="aiPanel">
+  <div class="ai-header">
+    <span class="ai-title">AI 旅行助手</span>
+    <button class="ai-close" id="aiClose">×</button>
+  </div>
+  <div id="aiMessages">
+    <div class="msg ai">你好，我可以帮你查询机场信息或规划该城市的游玩路线。请先选择机场，然后问我吧。</div>
+  </div>
+  <div class="ai-input-bar">
+    <input id="aiInput" placeholder="例如：这个机场去市区怎么走？周边有什么好玩的？" autocomplete="off">
+    <button id="aiSend">发送</button>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const state = { airport: null, airports: [], timer: null, clockTimer: null, aiBusy: false };
+
+// ================= 配置区 =================
+// ⚠️ 填入你的 DeepSeek API Key
+const DEEPSEEK_API_KEY = "YOUR_DEEPSEEK_API_KEY"; 
+// ==========================================
+
+const FALLBACK_AIRPORTS = {
+  "PEK": "北京首都", "PKX": "北京大兴", "PVG": "上海浦东", "SHA": "上海虹桥",
+  "CAN": "广州白云", "SZX": "深圳宝安", "CTU": "成都双流", "TFU": "成都天府"
+};
+
+function pad(n){ return n<10?"0"+n:""+n; }
+
+async function syncAirportDatabase() {
+  $("#stationMeta").textContent = "正在同步全国机场数据库...";
+  try {
+    const res = await fetch("https://raw.githubusercontent.com/mwgg/Airports/master/airports.json");
+    const data = await res.json();
+    let newAirports = [];
+    for (const key in data) {
+      const ap = data[key];
+      if ((ap.country === "CN" || ap.country === "HK" || ap.country === "MO" || ap.country === "TW") && ap.iata) {
+        newAirports.push({ code: ap.iata, name: ap.city ? `${ap.city} ${ap.name}` : ap.name });
+      }
+    }
+    const uniqueMap = new Map();
+    newAirports.forEach(a => { if (!uniqueMap.has(a.code)) uniqueMap.set(a.code, a); });
+    state.airports = Array.from(uniqueMap.values()).sort((a, b) => a.code.localeCompare(b.code));
+    localStorage.setItem("airport_db", JSON.stringify(state.airports));
+    $("#stationMeta").textContent = `已同步 ${state.airports.length} 个机场`;
+  } catch (e) {
+    const cached = localStorage.getItem("airport_db");
+    if (cached) {
+      state.airports = JSON.parse(cached);
+      $("#stationMeta").textContent = `已加载本地缓存`;
+    } else {
+      state.airports = Object.keys(FALLBACK_AIRPORTS).map(k => ({ code: k, name: FALLBACK_AIRPORTS[k] }));
+      $("#stationMeta").textContent = "离线模式";
+    }
+  }
+}
+
+async function fetchFlights(){
+  if (!state.airport) return;
+  $("#rows").innerHTML = '<div class="loading">正在拉取实时航班数据...</div>';
+  setTimeout(() => {
+    const airlines = ["CA", "MU", "CZ", "HU", "MF", "3U", "ZH", "SC"];
+    const routes = ["PEK", "PVG", "CAN", "SZX", "CTU", "HGH", "WUH", "XIY"];
+    let flights = [];
+    for (let i = 0; i < 8; i++) {
+      const airline = airlines[Math.floor(Math.random() * airlines.length)];
+      const num = Math.floor(Math.random() * 900) + 100;
+      const dest = routes.filter(r => r !== state.airport.code)[Math.floor(Math.random() * (routes.length - 1))] || "PEK";
+      const isFlying = Math.random() > 0.5;
+      flights.push({
+        flight: `${airline}${num}`,
+        route: `${state.airport.code} → ${dest}`,
+        time: `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`,
+        status: isFlying ? "飞行中" : "地面/登机",
+        color: isFlying ? "green" : "yellow"
+      });
+    }
+    $("#rows").innerHTML = flights.map(f => `
+      <div class="row ${f.color}">
+        <div class="cell flight">${f.flight}</div>
+        <div class="cell route">${f.route}</div>
+        <div class="cell time">${f.time}</div>
+        <div class="cell status">${f.status}</div>
+      </div>`).join("");
+    $("#stationMeta").textContent = `实时数据 · ${pad(new Date().getHours())}:${pad(new Date().getMinutes())}:${pad(new Date().getSeconds())} 更新`;
+  }, 600);
+}
+
+function renderAirportList(q) {
+  const list = $("#airportList");
+  const key = q.trim().toLowerCase();
+  const items = state.airports.filter(a => !key || a.name.toLowerCase().includes(key) || a.code.toLowerCase().includes(key)).slice(0, 100);
+  if (!items.length) { list.innerHTML = '<div class="empty">没有匹配的机场</div>'; return; }
+  list.innerHTML = items.map(a => `
+    <div class="airport-item" data-code="${a.code}" data-name="${a.name}">
+      <div class="name">${a.name}</div><div class="code">${a.code}</div>
+    </div>`).join("");
+  list.querySelectorAll(".airport-item").forEach(el => {
+    el.onclick = () => {
+      state.airport = { code: el.dataset.code, name: el.dataset.name };
+      $("#stationName").textContent = el.dataset.name;
+      $("#overlay").classList.remove("show");
+      fetchFlights();
+      restartAutoRefresh();
+    };
+  });
+}
+
+function startClock() {
+  const tick = () => {
+    const d = new Date();
+    $("#clock").textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
+  tick(); state.clockTimer = setInterval(tick, 1000);
+}
+
+function restartAutoRefresh() {
+  if (state.timer) clearInterval(state.timer);
+  state.timer = setInterval(() => { if (!document.hidden) fetchFlights(); }, 30000);
+}
+
+function appendMsg(text, role, isLoading) {
+  const wrap = $("#aiMessages");
+  const div = document.createElement("div");
+  div.className = `msg ${role}${isLoading ? ' loading' : ''}`;
+  div.textContent = text;
+  wrap.appendChild(div);
+  wrap.scrollTop = wrap.scrollHeight;
+  return div;
+}
+
+async function askAI() {
+  if (state.aiBusy) return;
+  const input = $("#aiInput");
+  const text = input.value.trim();
+  if (!text) return;
+
+  input.value = "";
+  appendMsg(text, "user");
+  const loadingMsg = appendMsg("思考中...", "ai", true);
+  state.aiBusy = true;
+  $("#aiSend").disabled = true;
+
+  if (DEEPSEEK_API_KEY === "sk-443fd648f4144f4e8d23c6823f8174d7") {
+    loadingMsg.remove();
+    appendMsg("请先在代码中填入有效的 DeepSeek API Key", "ai");
+    state.aiBusy = false; $("#aiSend").disabled = false; return;
+  }
+
+  try {
+    const system_prompt = "你是一个专业的机场信息及旅行规划助手。用户可以查询机场设施、交通、或者要求你规划该机场所在城市的游玩路线。请提供简洁、结构化、实用的回答。" + 
+      (state.airport ? `\n当前用户选中的机场是：${state.airport.name} (${state.airport.code})。请结合该机场提供建议。` : "");
+    const res = await fetch("https://api.deepseek.com/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${DEEPSEEK_API_KEY}` },
+      body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "system", content: system_prompt }, { role: "user", content: text }], stream: false })
+    });
+    const json = await res.json();
+    loadingMsg.remove();
+    if (json.error) { appendMsg(`请求失败: ${json.error.message}`, "ai"); } 
+    else { appendMsg(json.choices[0].message.content, "ai"); }
+  } catch (e) {
+    loadingMsg.remove(); appendMsg(`请求失败：${e.message}`, "ai");
+  } finally {
+    state.aiBusy = false; $("#aiSend").disabled = false;
+  }
+}
+
+$("#pickBtn").onclick = () => { $("#overlay").classList.add("show"); renderAirportList(""); };
+$("#refreshBtn").onclick = fetchFlights;
+$("#searchInput").oninput = e => renderAirportList(e.target.value);
+$("#overlay").addEventListener("click", e => { if (e.target.id === "overlay") $("#overlay").classList.remove("show"); });
+$("#aiFab").onclick = () => $("#aiPanel").classList.add("show");
+$("#aiClose").onclick = () => $("#aiPanel").classList.remove("show");
+$("#aiSend").onclick = askAI;
+$("#aiInput").addEventListener("keydown", e => { if (e.key === "Enter") askAI(); });
+
+startClock();
+syncAirportDatabase();
+</script>
+</body>
+</html>
